@@ -8,18 +8,23 @@ rm -f /run/udev/rules.d/99-zz-entry-carplay-guard.rules /run/udev/rules.d/10-ent
 udevadm control --reload-rules 2>/dev/null
 ro=0
 grep -q ' / [^ ]* ro[, ]' /proc/mounts && ro=1
-[ $ro = 1 ] && mount -o remount,rw /
+[ $ro = 1 ] && { mount -o remount,rw / || { echo "/ not writable: nothing removed (the services start again with the unit)"; exit 1; }; }
 B=/usr/local/etc/RSTM_BlackList.conf
-if [ -f /var/local/data/EntryCarPlay/RSTM_BlackList.conf.orig ]; then
-    cp -p /var/local/data/EntryCarPlay/RSTM_BlackList.conf.orig $B && echo "$B restored"
+# only our two lines out, not the copy of before put back: other programs may have added theirs since
+grep -v '^entry-carplay.service/\|^entry-hud.service/' $B > /tmp/rstm.$$
+if [ $? -le 1 ]; then   # 1: no other line in it
+    cat /tmp/rstm.$$ > $B && echo "our lines taken out of $B"
 else
-    grep -v '^entry-carplay.service/\|^entry-hud.service/' $B > /tmp/rstm.$$ && cat /tmp/rstm.$$ > $B && rm -f /tmp/rstm.$$
+    echo "$B could not be read or filtered: left as it is"
 fi
+rm -f /tmp/rstm.$$
+bad=0
 rm -rf /opt/entry-carplay /opt/hmi/data/ro/Plugins/EntryCarPlay /etc/systemd/system/entry-carplay.service \
     /etc/systemd/system/multi-user.target.wants/entry-carplay.service \
-    /etc/systemd/system/entry-hud.service /etc/systemd/system/multi-user.target.wants/entry-hud.service
+    /etc/systemd/system/entry-hud.service /etc/systemd/system/multi-user.target.wants/entry-hud.service || bad=1
 sync
-[ $ro = 1 ] && mount -o remount,ro /
+[ $ro = 1 ] && { mount -o remount,ro / || echo "(/ is read-only again after a restart: iDrive still has the plugin open)"; }
 rm -rf /var/local/data/EntryCarPlay /tmp/entry-carplay /tmp/entry-cp /tmp/entryevo-guidance-forwarder.log
 systemctl daemon-reload
-echo "removed; unplug and replug the iPhone"
+[ $bad = 0 ] || { echo "NOT ALL REMOVED (see the errors above): run it again"; exit 1; }
+echo "removed; restart the head unit (the Apple CarPlay row goes then), and replug the iPhone"
