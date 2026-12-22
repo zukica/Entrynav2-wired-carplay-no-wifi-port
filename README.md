@@ -8,9 +8,10 @@ turn-by-turn arrows and the playing track's title on the factory **head-up displ
 
 This repository is a write-up plus our patches and install scripts. The CarPlay host itself is
 **[deathwalker80/entry-carplay](https://github.com/deathwalker80/entry-carplay)**; all credit for it goes to its
-authors (see [Credits](#credits)). Our changes to it are also offered upstream as pull requests
-[#1](https://github.com/deathwalker80/entry-carplay/pull/1) and
-[#2](https://github.com/deathwalker80/entry-carplay/pull/2).
+authors (see [Credits](#credits)). Patches 0001, 0002 and 0004-0006 have since been taken into
+entry-carplay itself (see [#1](https://github.com/deathwalker80/entry-carplay/pull/1) and
+[#2](https://github.com/deathwalker80/entry-carplay/pull/2)). Patch 0007, the reverse camera fix of 22 December 2026, is
+only here: entry-carplay 0.2.0 does not have it.
 
 [![Buy me a coffee](https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/zukica)
 
@@ -66,8 +67,8 @@ Most of the time went into understanding why the iPhone would not stay in CarPla
 
 ## What we fixed or added
 
-All six patches are in [`patches/entry-carplay/`](patches/entry-carplay) and apply on entry-carplay `main`
-(`01822c6`) with `git am`.
+All seven patches are in [`patches/entry-carplay/`](patches/entry-carplay) and apply with `git am` on entry-carplay
+commit `01822c6`, not on its current `main`.
 
 | # | Problem in the car | Fix |
 |---|---|---|
@@ -77,6 +78,7 @@ All six patches are in [`patches/entry-carplay/`](patches/entry-carplay) and app
 | 0004 | Reverse gear: CarPlay covered the camera | The iDrive plugin follows CDS `driving.gear` (reverse = 2) and `driving.speedActual`. In reverse it tells entry_carplay `reverse` (picture, touch and knob off, the iPhone keeps playing); out of reverse and above **12 km/h** (`kBackKmh`) it sends `drive` and CarPlay comes back. |
 | 0005 | HUD stayed empty | iAP2 route guidance (`0x5201` update, `0x5202` manoeuvre, `0x5204` lane) is also sent raw to UDP `127.0.0.1:42043` as `[u16 BE id][parameters]`. Fire-and-forget: nothing changes without a listener. |
 | 0006 | Skipping a track showed nothing on the HUD | iDrive asks the source for `CurrentAudioFileInfo 0xC9D` and shows the answer on the cluster's list and the HUD; entry_carplay never answered. Now the iAP2 now-playing title, artist and album are answered in the factory layout (`[00 01][01 2A]`, then three texts, each `[00]` UTF-16BE `[00 00]`, at most 60 units), and a new track is pushed to `0xFFFF` at most once a second while the music route is held. Host test: `src/test_fileinfo_host.c`. |
+| 0007 | CarPlay still covered the camera when R was selected before CarPlay had started, or selected again below 12 km/h after CarPlay was brought back | The plugin sent `reverse` only once until the next `drive`, and lost it when no session was running. Now it is sent at every change into R while CarPlay is on the screen, and whenever CarPlay comes on the screen in R. In our car: before, CarPlay stayed over the camera for 31 s; now it is hidden about 1.4 s after it starts in R, and 0.4 s after R is selected. CarPlay called up while in R is hidden again too. Host test: `tests/plugin/run.sh` (Linux, g++). |
 
 Other things that made it work in our car:
 
@@ -87,7 +89,7 @@ Other things that made it work in our car:
   [Stratosphere08/entryevo-entrynav2-carplay-HUD](https://github.com/Stratosphere08/entryevo-entrynav2-carplay-HUD)
   draws arrows and distance on the HUD over MOST. It was written for the factory CARPLAY (LD_PRELOAD), which we do not
   run, so we patched it to also listen on UDP 42043 and feed the raw iAP2 messages into its guidance adapter, and to
-  cap its log at 256 KB. Patch: [`patches/hud-forwarder/`](patches/hud-forwarder) (against `69fc169`). That project is
+  cap its log at 256 KB. Patch: [`patches/hud-forwarder/`](patches/hud-forwarder) (against `a831050`). That project is
   **PolyForm Noncommercial 1.0.0**; the patch and any build of it fall under that license, not commercial use.
 - **ResetManager:** the services are listed in `/usr/local/etc/RSTM_BlackList.conf`, so a crash of them does not
   restart the head unit (same as Entry Plus does).
@@ -106,19 +108,21 @@ the forwarder built from the HUD project with our patch.
 
 ```bash
 git clone https://github.com/deathwalker80/entry-carplay && cd entry-carplay
+git checkout -b wired 01822c6     # the commit the patches are made for
 git am /path/to/this-repo/patches/entry-carplay/*.patch
-make            # -> build/arm/entry_carplay ; the iDrive plugin is in hmiapp/
+make deps && make                 # -> build/arm/entry_carplay ; the iDrive plugin is in hmiapp/
 ```
 
-Put next to the scripts in [`install/`](install): `entry_carplay`, `entryevo-guidance-forwarder` and an
-`MD5SUMS` of the binaries plus the supervisor (`md5sum entry_carplay entry-carplay-supervisor
-entryevo-guidance-forwarder entry-carplay.service entry-hud.service > MD5SUMS`). For the plugin, an `EntryCarPlay/`
-folder with `libEntryCarPlay.so`, its `.xml`, `.manifest` and the two zips. Then:
+Put into [`install/`](install), next to the scripts: `entry_carplay`, `entryevo-guidance-forwarder` and, for the
+plugin, a folder `EntryCarPlay/` with `libEntryCarPlay.so`, its `.xml`, `.manifest` and the two zips. Then, from this
+repository's folder:
 
 ```bash
-ssh root@169.254.1.0 'mkdir -p /tmp/ec-inst/EntryCarPlay'
-scp -O install/* entry_carplay entryevo-guidance-forwarder MD5SUMS root@169.254.1.0:/tmp/ec-inst/
-scp -O EntryCarPlay/* root@169.254.1.0:/tmp/ec-inst/EntryCarPlay/
+cd install
+md5sum entry_carplay entry-carplay-supervisor entryevo-guidance-forwarder entry-carplay.service entry-hud.service \
+    EntryCarPlay/* > MD5SUMS
+ssh root@169.254.1.0 'mkdir -p /tmp/ec-inst'
+scp -O -r ./* root@169.254.1.0:/tmp/ec-inst/
 ssh root@169.254.1.0 'sh /tmp/ec-inst/install.sh && sh /tmp/ec-inst/install_plugin.sh'
 ```
 
@@ -174,5 +178,7 @@ If this helped you, you can [buy me a coffee on Ko-fi](https://ko-fi.com/zukica)
 ## License
 
 Our patches to entry-carplay, the install scripts and this text: **GPL-3.0** (see `LICENSE`), like entry-carplay.
+Except what patches 0004 and 0007 change in `hmiapp/` (the iDrive plugin) and the plugin's test in 0007:
+**PolyForm Noncommercial 1.0.0**, like that plugin.
 `patches/hud-forwarder/`: **PolyForm Noncommercial 1.0.0**, like the project it patches.
 BMW, iDrive, Apple and CarPlay are trademarks of their owners; this project is not affiliated with them.
