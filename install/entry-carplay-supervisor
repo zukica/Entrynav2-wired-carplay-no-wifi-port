@@ -34,9 +34,11 @@ log() {
     echo "$up $*" >>$R/supervisor.log
 }
 
-iphone() {
+iphone() {   # every second: read, not cat, so that no program is started for each USB entry
     for d in /sys/bus/usb/devices/*; do
-        [ "$(cat $d/idVendor 2>/dev/null)" = 05ac ] && { echo $d; return 0; }
+        id=
+        { read id <$d/idVendor; } 2>/dev/null
+        [ "$id" = 05ac ] && { echo $d; return 0; }
     done
     return 1
 }
