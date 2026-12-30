@@ -1,0 +1,35 @@
+From e15609556454e05344ea5f58830ac0252fc41a06 Mon Sep 17 00:00:00 2001
+From: JashSojitra <132728061+JashSojitra@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:26:52 -0500
+Subject: [PATCH] Test track titles with a surrogate pair at the 60-unit limit
+
+---
+ src/test_fileinfo_host.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/src/test_fileinfo_host.c b/src/test_fileinfo_host.c
+index 7e0f744..431b164 100644
+--- a/src/test_fileinfo_host.c
++++ b/src/test_fileinfo_host.c
+@@ -54,6 +54,21 @@ int main(void)
+     get_c9d();
+     assert(g_last.len == 4 + (3 + 120) + 3 + 3 && g_data[5] == 0 && g_data[6] == '?' && g_data[126] == 0);
+ 
++    /* U+1F600 needs two UTF-16 units. Keep both at 58, neither at 59. */
++    memset(longer, 'x', 58);
++    strcpy(longer + 58, "\xf0\x9f\x98\x80");
++    source_track(longer, "", "");
++    get_c9d();
++    assert(g_last.len == sizeof(empty) + 120);
++    assert(!memcmp(g_data + 5 + 116, "\xd8\x3d\xde\x00\x00\x00", 6));
++
++    longer[58] = 'x';
++    strcpy(longer + 59, "\xf0\x9f\x98\x80");
++    source_track(longer, "", "");
++    get_c9d();
++    assert(g_last.len == sizeof(empty) + 118);
++    assert(!memcmp(g_data + 5 + 116, "\x00x\x00\x00", 4));
++
+     puts("test_fileinfo_host: ok");
+     return 0;
+ }
